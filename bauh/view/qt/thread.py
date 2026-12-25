@@ -1048,7 +1048,13 @@ class ShowScreenshots(AsyncAction):
 
     def run(self):
         if self.pkg:
-            self.notify_finished({'pkg': self.pkg, 'screenshots': tuple(self.manager.get_screenshots(self.pkg.model))})
+            try:
+                screenshots = tuple(self.manager.get_screenshots(self.pkg.model) or ())
+            except Exception:  # an exception in a QThread closes the whole application (PyQt6)
+                traceback.print_exc()
+                screenshots = ()
+
+            self.notify_finished({'pkg': self.pkg, 'screenshots': screenshots})
 
         self.pkg = None
 

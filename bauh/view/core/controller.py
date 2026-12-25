@@ -548,7 +548,7 @@ class GenericSoftwareManager(SoftwareManager, SettingsController):
         man = self._get_manager_for(pkg)
 
         if man:
-            yield from man.get_screenshots(pkg)
+            yield from man.get_screenshots(pkg) or ()  # a gem may return None instead of yielding
 
     def get_working_managers(self):
         return [m for m in self.managers if self._can_work(m)]

@@ -400,9 +400,9 @@ class SoftwareManager(ABC):
 
     def get_screenshots(self, pkg: SoftwarePackage) -> Generator[str, None, None]:
         """
-        :return: yields screenshot urls for the given package
+        :return: yields screenshot urls for the given package (none by default)
         """
-        pass
+        yield from ()
 
     def clear_data(self, logs: bool = True):
         """
