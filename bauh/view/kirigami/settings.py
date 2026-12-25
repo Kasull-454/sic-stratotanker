@@ -203,7 +203,7 @@ class GithubReposBox(QGroupBox):
         self.setLayout(QFormLayout())
 
         self.input = QLineEdit()
-        self.input.setPlaceholderText('proprietario/repo o indirizzo GitHub, poi Invio')
+        self.input.setPlaceholderText('proprietario/repo o indirizzo del repo (GitHub, Codeberg, Forgejo, Gitea), poi Invio')
         self.input.returnPressed.connect(self._add)
         self.layout().addRow(QLabel('Aggiungi repo GIT'), self.input)
 
@@ -256,8 +256,9 @@ class GithubReposBox(QGroupBox):
         repo = github_repos.parse(self.input.text())
 
         if not repo:
-            QMessageBox.warning(self, 'Aggiungi repo GIT', 'Scrivi il repo come proprietario/repo o come indirizzo '
-                                                           'GitHub (es. https://github.com/proprietario/repo).')
+            QMessageBox.warning(self, 'Aggiungi repo GIT', 'Scrivi il repo come proprietario/repo (GitHub) o con il suo '
+                                                           'indirizzo su GitHub, Codeberg o un altro server Forgejo / '
+                                                           'Gitea (es. https://codeberg.org/proprietario/repo).')
             return
 
         if not github_repos.add(repo, self.kind):

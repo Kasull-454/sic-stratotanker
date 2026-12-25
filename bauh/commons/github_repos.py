@@ -1,8 +1,10 @@
 """
-The GitHub repositories added in the settings (AppImage and Flatpak tabs): the package installed from the releases of
-each one is kept up to date with them (while the repository is enabled).
+The GIT repositories added in the settings (AppImage and Flatpak tabs): the package installed from the releases of
+each one is kept up to date with them (while the repository is enabled). GitHub, and the Forgejo / Gitea servers
+(Codeberg, codefloe.com...), which have the same releases API under /api/v1.
 
-~/.config/bauh/github_repos.json: [{repo: 'owner/name', kind: 'appimage' | 'flatpak', enabled, package, tag, asset}]
+~/.config/bauh/github_repos.json: [{repo: 'owner/name' (GitHub) | 'host/owner/name', kind: 'appimage' | 'flatpak',
+                                    enabled, package, tag, asset}]
  - package: the AppImage name or the Flatpak app id installed from it (None: not installed)
  - tag / asset: the release and the file installed (the next releases are matched with this file name)
 """
@@ -22,7 +24,11 @@ CACHE_FILE = f'{CACHE_DIR}/github_releases.json'  # the window and each check of
 KINDS = {'appimage': ('.appimage',), 'flatpak': ('.flatpak',)}
 OTHER_ARCHS = {'x86_64': ('aarch64', 'arm64', 'armhf', 'armv7', 'arm32', 'i386', 'i686', 'ppc64', 's390x'),
                'aarch64': ('x86_64', 'amd64', 'x64', 'i386', 'i686', 'armhf', 'armv7')}
-RE_GITHUB_REPO = re.compile(r'^(?:https?://)?(?:www\.)?(?:github\.com/)?([\w.\-]+)/([\w.\-]+?)(?:\.git)?/?(?:[#?].*)?$')
+# [host/]owner/name, with the page of the repository after it (.../releases, .../src/branch/main...)
+RE_REPO = re.compile(r'^(?:https?://)?(?:www\.)?(?:(?P<host>[\w\-]+(?:\.[\w\-]+)+(?::\d+)?)/)?'
+                     r'(?P<owner>[\w.\-]+)/(?P<name>[\w.\-]+?)(?:\.git)?(?:/(?:releases|tags|src|tree|blob|-)(?:/.*)?)?'
+                     r'/?(?:[#?].*)?$')
+RE_GITHUB_OWNER = re.compile(r'^[A-Za-z0-9\-]+$')  # no dots: 'codefloe.com/app' is not a GitHub repository
 CACHE_SECONDS = 30 * 60
 
 _lock = Lock()
@@ -30,11 +36,30 @@ _cache_lock = Lock()
 
 
 def parse(text: str) -> Optional[str]:
-    """ 'owner/repo' from 'owner/repo' or a GitHub URL """
-    match = RE_GITHUB_REPO.match((text or '').strip())
+    """ 'owner/name' from 'owner/name' or a GitHub URL; 'host/owner/name' from the URL of another server """
+    match = RE_REPO.match((text or '').strip())
 
-    if match and match.group(1).lower() not in ('http:', 'https:'):
-        return f'{match.group(1)}/{match.group(2)}'
+    if not match:
+        return
+
+    host, owner, name = (match.group('host') or '').lower(), match.group('owner'), match.group('name')
+
+    if host and host != 'github.com':
+        return f'{host}/{owner}/{name}'
+
+    if RE_GITHUB_OWNER.match(owner):
+        return f'{owner}/{name}'
+
+
+def api(repo: str) -> Tuple[str, Dict[str, str], str]:
+    """ (the releases URL, the headers, the parameter that limits the number of releases) of the repository """
+    parts = repo.split('/')
+
+    if len(parts) == 3:  # Forgejo / Gitea
+        return f'https://{parts[0]}/api/v1/repos/{parts[1]}/{parts[2]}/releases', {'Accept': 'application/json'}, \
+            'limit'
+
+    return f'https://api.github.com/repos/{repo}/releases', {'Accept': 'application/vnd.github+json'}, 'per_page'
 
 
 def for_machine(name: str, machine: Optional[str] = None) -> bool:
@@ -168,10 +193,9 @@ def releases(repo: str, http_client, use_cache: bool = True) -> Tuple[Optional[s
     if cached:
         return cached[1], cached[2]
 
-    headers = {'Accept': 'application/vnd.github+json'}
-    found = [http_client.get_json(f'https://api.github.com/repos/{repo}/releases/latest', headers=headers)]
-    found.extend(http_client.get_json(f'https://api.github.com/repos/{repo}/releases?per_page=10', headers=headers)
-                 or [])
+    url, headers, limit = api(repo)
+    found = [http_client.get_json(f'{url}/latest', headers=headers)]
+    found.extend(http_client.get_json(f'{url}?{limit}=10', headers=headers) or [])
     tag, assets = None, []
 
     for release in found:

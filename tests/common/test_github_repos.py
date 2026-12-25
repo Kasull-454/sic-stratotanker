@@ -15,6 +15,29 @@ class GithubReposTest(TestCase):
         self.assertEqual('owner/my.repo-x', github_repos.parse(' https://www.github.com/owner/my.repo-x#readme '))
         self.assertIsNone(github_repos.parse('just-a-name'))
         self.assertIsNone(github_repos.parse(''))
+        self.assertEqual('owner/repo', github_repos.parse('https://github.com/owner/repo/releases'))
+
+    def test_parse__forgejo_and_gitea(self):
+        self.assertEqual('codefloe.com/InkyCap/app', github_repos.parse('https://codefloe.com/InkyCap/app/releases'))
+        self.assertEqual('codeberg.org/owner/repo', github_repos.parse('codeberg.org/owner/repo.git'))
+        self.assertEqual('git.example.org:3000/o/r', github_repos.parse('https://git.example.org:3000/o/r/src/branch/main'))
+        self.assertIsNone(github_repos.parse('codefloe.com/InkyCap'))  # GitHub owners have no dots
+
+    def test_releases__forgejo(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(github_repos, 'CACHE_FILE', os.path.join(folder, 'releases.json')):
+            http = Mock()
+            http.get_json.side_effect = lambda url, headers: \
+                {'tag_name': 'v26.12.4', 'draft': False, 'assets': [{'name': 'InkyCap-26.12.4.flatpak', 'size': 1,
+                                                                     'browser_download_url': 'd'}]} \
+                if url.endswith('/latest') else []
+            tag, assets = github_repos.releases('codefloe.com/InkyCap/app', http)
+            self.assertEqual('v26.12.4', tag)
+            self.assertEqual(['InkyCap-26.12.4.flatpak'], [a['name'] for a in assets])
+            self.assertEqual('https://codefloe.com/api/v1/repos/InkyCap/app/releases/latest',
+                             http.get_json.call_args_list[0].args[0])
+            self.assertEqual('https://codefloe.com/api/v1/repos/InkyCap/app/releases?limit=10',
+                             http.get_json.call_args_list[1].args[0])
 
     def test_is_asset_of(self):
         self.assertTrue(github_repos.is_asset_of('appimage', 'App-1.0-x86_64.AppImage', 'x86_64'))
