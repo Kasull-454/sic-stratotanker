@@ -1,0 +1,5 @@
+# the local copy of libchiyuki (kiriGO is not in a tagged version yet)
+go.work
+go.work.sum
+/stratotanker-v2
+/snapshots/

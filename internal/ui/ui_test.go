@@ -1,0 +1,353 @@
+package ui
+
+import (
+	"context"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/Kasull-454/stratotanker-v2/internal/catalog"
+	"github.com/Kasull-454/stratotanker-v2/internal/model"
+	"github.com/Kasull-454/stratotanker-v2/internal/provider"
+	"github.com/Kasull-454/stratotanker-v2/internal/service"
+	"github.com/Kasull-454/stratotanker-v2/internal/settings"
+)
+
+// recorder runs nothing and records the commands that would run for real.
+type recorder struct{ ran []string }
+
+func (r *recorder) Run(_ context.Context, s provider.Step, line func(string)) error {
+	r.ran = append(r.ran, s.Command())
+	return nil
+}
+
+func testUI(t *testing.T) (*UI, *recorder) {
+	t.Helper()
+	t.Setenv("XDG_CURRENT_DESKTOP", "GNOME") // the window's buttons in Chiyuki's layout, whatever this desktop has
+	svc := service.New(service.Fake(), &settings.Store{Path: filepath.Join(t.TempDir(), "settings.json")})
+	real := &recorder{}
+	svc.Runner, svc.Dry = real, provider.DryRunner{Delay: time.Millisecond}
+	u := New(svc, &catalog.Images{Dir: t.TempDir()})
+	for range 400 { // the fake reads at once, on goroutines
+		if !svc.Scanning() && !svc.Checking() && len(svc.Installed()) > 0 && !svc.List("home:trending").Loading {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return u, real
+}
+
+func frames(tt *ui.Tester, n int) {
+	for range n {
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestShell(t *testing.T) {
+	u, _ := testUI(t)
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 3)
+	if tt.HasText("Riduci la barra laterale") {
+		t.Error("the collapse button is back at the bottom: the logo does it")
+	}
+	for _, want := range []string{"Aurora DX", "4 nuovi", "Aggiungi un pacchetto", "Home", "Bundle", "Pacchetti locali", "In evidenza", "Novità"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("Cerca") && func() bool { r, _ := tt.Find("Cerca"); return r.X < 250 }() {
+		t.Error("Cerca is still in the sidebar")
+	}
+	r, ok := tt.Find("Campo di ricerca")
+	if !ok || r.X+r.W/2 < 645 || r.X+r.W/2 > 655 || r.W < searchW-2 {
+		t.Errorf("search field %+v: want it centered (650) and %d wide", r, searchW)
+	}
+	// the distro's logo collapses the sidebar; the field stays centered
+	if err := tt.Click("Riduci o estendi la barra laterale"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if !u.App.Sidebar.Collapsed || !u.Svc.Settings().SidebarCollapsed {
+		t.Error("the logo did not collapse the sidebar (or it was not saved)")
+	}
+	if r, _ := tt.Find("Campo di ricerca"); r.X+r.W/2 < 645 || r.X+r.W/2 > 655 {
+		t.Errorf("collapsed: search at %.0f", r.X+r.W/2)
+	}
+}
+
+func TestTypingOpensTheSearch(t *testing.T) {
+	u, _ := testUI(t)
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	tt.Key(0, ui.KeyK)
+	frames(tt, 2)
+	if u.section != "search" || u.query != "k" {
+		t.Fatalf("section %q, query %q", u.section, u.query)
+	}
+	if !tt.Focused("Cerca") {
+		t.Error("the search field has not the focus")
+	}
+	tt.Type("rita")
+	frames(tt, 6)
+	if u.query != "krita" || !tt.HasText("Krita") {
+		t.Errorf("query %q, texts %v", u.query, tt.Texts())
+	}
+}
+
+func TestUpdatesHeaderButton(t *testing.T) {
+	u, real := testUI(t)
+	u.open("updates")
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	for _, want := range []string{"Aggiorna i selezionati (4)", "Immagine di sistema", "KDE Store", "Cargo", "Flatpak", "145.0.2 → 146.0.1"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("Cerca") {
+		t.Error("the search field is still there")
+	}
+	if err := tt.Click("Seleziona Firefox"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if !tt.HasText("Aggiorna i selezionati (3)") {
+		t.Fatalf("unchecking: %v", tt.Texts())
+	}
+	tt.Click("Seleziona Firefox")
+	frames(tt, 2)
+	if err := tt.Click("Aggiorna i selezionati (4)"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if len(real.ran) != 0 || !tt.HasText("Aggiorna i pacchetti selezionati?") {
+		t.Fatalf("a Flatpak update ran without a yes: %q, %v", real.ran, tt.Texts())
+	}
+	if err := tt.Click("Aggiorna"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 20)
+	if len(real.ran) != 3 || real.ran[1] != "flatpak update --user --noninteractive -y org.mozilla.firefox" {
+		t.Errorf("ran %q", real.ran)
+	}
+	// the output of what ran for real is in its window, with a copy button
+	if !u.outputOn || !tt.HasText("Copia") || !tt.HasText("$ flatpak update --user --noninteractive -y org.mozilla.firefox") {
+		t.Errorf("no output window: %v", tt.Texts())
+	}
+	tt.Click("Chiudi")
+	frames(tt, 2)
+	if u.outputOn {
+		t.Error("Chiudi did not close the output")
+	}
+}
+
+func TestDetailsBesideAndUninstallAsks(t *testing.T) {
+	u, real := testUI(t)
+	u.open("installed")
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	if err := tt.Click("Kdenlive"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 3)
+	if u.App.Pages.Depth() != 2 || !tt.HasText("$ flatpak uninstall --system --noninteractive -y org.kde.kdenlive") {
+		t.Fatalf("details: depth %d, %v", u.App.Pages.Depth(), tt.Texts())
+	}
+	// the details alone: their Disinstalla is the only one
+	for _, p := range u.Svc.Installed() {
+		if p.ID == "org.kde.kdenlive" {
+			u.App.Pages.ReplaceAll(u.detailsPage(p))
+		}
+	}
+	frames(tt, 2)
+	if err := tt.Click("Disinstalla"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if len(real.ran) != 0 || !u.confirmOn || !tt.HasText("Rimuovi Kdenlive con Flatpak (sistema)?") {
+		t.Fatalf("no confirmation: ran %q, %v", real.ran, tt.Texts())
+	}
+	tt.Click("Annulla")
+	frames(tt, 2)
+	if len(real.ran) != 0 || u.confirmOn {
+		t.Error("Annulla ran it")
+	}
+}
+
+func TestUjustPretendsWithoutAsking(t *testing.T) {
+	u, real := testUI(t)
+	plan := u.Svc.ImagePlan()
+	u.ask(plan)
+	for range 100 {
+		if j := u.Svc.Job(service.JobKey(plan)); j != nil && !j.Running {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(real.ran) != 0 || u.confirmOn {
+		t.Errorf("ujust: ran %q, asked %v", real.ran, u.confirmOn)
+	}
+}
+
+func TestLocalFindsNoRemoteAndOffersOne(t *testing.T) {
+	u, _ := testUI(t)
+	u.open("local")
+	tt := ui.NewTester(u.View, 1300, 900)
+	frames(tt, 2)
+	if !tt.HasText("InkyCap") || !tt.HasText("rpm-ostree") {
+		t.Fatalf("local: %v", tt.Texts())
+	}
+	if err := tt.Click("Cerca nei repo"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 20)
+	if !u.local.addingRepo || !tt.HasText("Aggiungi repo custom") {
+		t.Errorf("no pop-up: %v", tt.Texts())
+	}
+}
+
+func TestSettingsTabs(t *testing.T) {
+	u, _ := testUI(t)
+	u.open("settings")
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	for _, tab := range settingsTabs {
+		if !tt.HasText(tab) {
+			t.Errorf("no tab %q", tab)
+		}
+	}
+	for i := range settingsTabs { // every tab builds (a panic would end the window)
+		u.settings.tab = i
+		frames(tt, 1)
+	}
+	u.settings.tab = 0
+	frames(tt, 1)
+	if err := tt.Click("KDE Store"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Click("Cambia")
+	frames(tt, 10)
+	if !u.Svc.Settings().Disabled["kde"] {
+		t.Error("KDE Store was not turned off")
+	}
+}
+
+// TestSnapshots writes the window to $SNAP_OUT, as PNG.
+func TestSnapshots(t *testing.T) {
+	out := os.Getenv("SNAP_OUT")
+	if out == "" {
+		t.Skip("SNAP_OUT not set")
+	}
+	shots := []struct {
+		name string
+		w, h int
+		set  func(u *UI)
+	}{
+		{"home", 1300, 820, func(u *UI) {}},
+		{"collapsed", 1300, 820, func(u *UI) { u.App.Sidebar.Collapsed = true }},
+		{"updates", 1300, 820, func(u *UI) { u.open("updates") }},
+		{"installed", 1300, 820, func(u *UI) { u.open("installed") }},
+		{"categories", 1300, 820, func(u *UI) { u.open("categories") }},
+		{"local", 1300, 900, func(u *UI) { u.open("local") }},
+		{"settings", 1300, 820, func(u *UI) { u.open("settings") }},
+		{"scramjet", 1300, 820, func(u *UI) { u.openSettingsTab("ScramJet") }},
+		{"avanzato", 1300, 820, func(u *UI) {
+			u.openSettingsTab("Avanzato")
+			u.loadImport([]byte(`{"format": "bauh-apps", "version": 1, "flatpak": [{"id": "org.kde.krita", "name": "Krita", "origin": "flathub"}], "brew": ["fastfetch"]}`), nil)
+		}},
+		{"details", 1300, 820, func(u *UI) {
+			u.open("installed")
+			for _, p := range u.Svc.Installed() {
+				if p.ID == "org.mozilla.firefox" {
+					u.App.Pages.Push(u.detailsPage(p))
+				}
+			}
+		}},
+		{"narrow", 480, 820, func(u *UI) {}},
+		{"output", 1300, 820, func(u *UI) {
+			u.open("updates")
+			for _, p := range u.Svc.Updates() {
+				if p.ID == "org.mozilla.firefox" {
+					plan, _ := u.Svc.Plan(p, "", provider.Update)
+					u.start(plan)
+					time.Sleep(50 * time.Millisecond)
+				}
+			}
+		}},
+	}
+	for _, s := range shots {
+		u, _ := testUI(t)
+		s.set(u)
+		tt := ui.NewTester(u.View, s.w, s.h)
+		frames(tt, 3)
+		f, err := os.Create(filepath.Join(out, strings.ReplaceAll(s.name, " ", "-")+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
+}
+
+func TestImportInstallsTheMissing(t *testing.T) {
+	u, real := testUI(t)
+	u.openSettingsTab("Avanzato")
+	u.loadImport([]byte(`{"format": "bauh-apps", "version": 1, "flatpak": [{"id": "org.kde.krita", "name": "Krita", "origin": "flathub"}],
+		"appimage": [], "brew": ["fastfetch", "htop"]}`), nil)
+	tt := ui.NewTester(u.View, 1300, 820)
+	frames(tt, 2)
+	if !tt.HasText("Da installare: 2 su 2") || !tt.HasText("fastfetch") {
+		t.Fatalf("import: %v", tt.Texts())
+	}
+	if err := tt.Click("Installa i selezionati (2)"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if err := tt.Click("Installa"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 20)
+	if all := strings.Join(real.ran, "\n"); len(real.ran) != 2 || !strings.Contains(all, "brew install --formula fastfetch") ||
+		!strings.Contains(all, "flatpak install --user --noninteractive -y flathub org.kde.krita") {
+		t.Errorf("ran %q", real.ran)
+	}
+}
+
+func TestNoSuperfluousTitle(t *testing.T) {
+	u, _ := testUI(t)
+	u.open("updates")
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	n := 0
+	for _, s := range tt.Texts() {
+		if s == "Aggiornamenti" || s == "Aggiornamenti · 4" {
+			n++
+		}
+	}
+	if n > 2 { // the sidebar's entry, as text and as label
+		t.Errorf("the section's name is in the header too: %v", tt.Texts())
+	}
+}
+
+func TestDetailsFollowTheSettingsInstallation(t *testing.T) {
+	u, _ := testUI(t)
+	s := u.Svc.Settings()
+	s.FlatpakScope = "system"
+	u.Svc.SetSettings(s)
+	krita := model.Package{Kind: model.Flatpak, ID: "org.kde.krita", Name: "Krita", Remote: "flathub"}
+	u.App.Pages.ReplaceAll(u.detailsPage(krita))
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	if tt.HasText("Utente") || tt.HasText("Sistema") {
+		t.Errorf("the details still choose the installation: %v", tt.Texts())
+	}
+	if !tt.HasText("$ flatpak install --system --noninteractive -y flathub " + krita.ID) {
+		t.Errorf("the plan does not follow the settings: %v", tt.Texts())
+	}
+}
