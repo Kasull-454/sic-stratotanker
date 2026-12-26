@@ -74,18 +74,32 @@ func (u *UI) updatesPage() *kirigo.Page {
 		Actions: []kirigo.Action{{Text: "Controlla di nuovo", Icon: "view-refresh", Do: u.Svc.Refresh}},
 		Content: func(c *ui.Context, pc *kirigo.PageContext) {
 			p := pc.Palette
+			// the system image (ujust update) is always the first entry
+			image := ""
+			staged := false
+			if u.Svc.Settings().Enabled(model.Image) {
+				image = u.Svc.ImageUpdate()
+				sys := u.Svc.System()
+				staged = image == "" && sys.Staged != "" && sys.Staged != sys.Booted
+				switch {
+				case image != "":
+					group(c, pc, "Immagine di sistema")
+					u.imageRow(c, pc, image)
+				case u.Svc.CheckingImage() || u.Svc.Scanning():
+					group(c, pc, "Immagine di sistema")
+					u.imageNote(c, pc, true, "Controllo di ujust update…")
+				case staged:
+					group(c, pc, "Immagine di sistema")
+					u.imageNote(c, pc, false, "Pronta per il prossimo riavvio: "+sys.Booted+" → "+sys.Staged)
+				}
+			}
 			if u.Svc.Checking() || u.Svc.Scanning() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Spinner(c)
 					ui.Text(c, "Controllo degli aggiornamenti…").TextColor(p.MutedText)
 				})
 			}
-			image := u.Svc.ImageUpdate()
 			list := u.Svc.Updates()
-			if image != "" && u.Svc.Settings().Enabled(model.Image) {
-				group(c, pc, "Immagine di sistema")
-				u.imageRow(c, pc, image)
-			}
 			u.jobView(c, pc, allUpdatesKey) // "Aggiorna i selezionati", what runs for real
 			for _, kind := range []model.Kind{model.KDE, model.Cargo, model.ScramJet, model.Flatpak, model.Brew, model.OSTree, model.AppImage} {
 				var of []model.Package
@@ -112,7 +126,7 @@ func (u *UI) updatesPage() *kirigo.Page {
 					}
 				}
 			}
-			if image == "" && len(list) == 0 && !u.Svc.Checking() && !u.Svc.Scanning() {
+			if image == "" && !staged && len(list) == 0 && !u.Svc.Checking() && !u.Svc.Scanning() {
 				kirigo.PlaceholderMessage(c, pc, "checkmark", "Tutto aggiornato", "")
 			}
 		}}
@@ -139,9 +153,32 @@ func (u *UI) imageRow(c *ui.Context, pc *kirigo.PageContext, version string) {
 			ui.Text(c, sys.Name).Bold().TextColor(p.ViewText)
 			ui.Text(c, "ujust update: anche Flatpak e Homebrew; vale dal prossimo riavvio").FontSize(12).TextColor(p.MutedText)
 		})
-		ui.Text(c, sys.Booted+" → "+version).FontSize(12).Bold().TextColor(p.ViewText)
+		from := sys.Booted
+		if sys.Staged != "" {
+			from = sys.Staged // what the next boot would run without it
+		}
+		ui.Text(c, from+" → "+version).FontSize(12).Bold().TextColor(p.ViewText)
 		kindIcon(c, p, model.Image)
 	})
 	u.updates.image = !box
 	u.jobView(c, pc, service.JobKey(u.Svc.ImagePlan()))
+}
+
+// imageNote is the system image's row with nothing to select: being
+// checked, or a new image already downloaded that waits for a reboot.
+func (u *UI) imageNote(c *ui.Context, pc *kirigo.PageContext, checking bool, text string) {
+	p := pc.Palette
+	ui.Row(c.Key("image")).Gap(12).Padding(8, 12).Radius(8).AlignItems(ui.Center).
+		Background(p.Window.Mix(p.View, 0.5)).Border(1, p.Separator).Children(func() {
+		if checking {
+			ui.Spinner(c)
+		} else if svg := kirigo.Icon("system-reboot", 32); svg != nil {
+			ui.Icon(c, svg).Size(32, 32).TextColor(p.Accent)
+		}
+		ui.Column(c).Grow(1).Shrink(1).Gap(1).Children(func() {
+			ui.Text(c, u.Svc.System().Name).Bold().TextColor(p.ViewText)
+			ui.Text(c, text).FontSize(12).TextColor(p.MutedText)
+		})
+		kindIcon(c, p, model.Image)
+	})
 }

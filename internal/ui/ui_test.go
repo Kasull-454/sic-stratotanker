@@ -16,6 +16,7 @@ import (
 	"github.com/Kasull-454/stratotanker-v2/internal/provider"
 	"github.com/Kasull-454/stratotanker-v2/internal/service"
 	"github.com/Kasull-454/stratotanker-v2/internal/settings"
+	"github.com/Kasull-454/stratotanker-v2/internal/sources"
 )
 
 // recorder runs nothing and records the commands that would run for real.
@@ -349,5 +350,58 @@ func TestDetailsFollowTheSettingsInstallation(t *testing.T) {
 	}
 	if !tt.HasText("$ flatpak install --system --noninteractive -y flathub " + krita.ID) {
 		t.Errorf("the plan does not follow the settings: %v", tt.Texts())
+	}
+}
+
+// indexOf is where the first text containing s is, -1 nowhere.
+func indexOf(texts []string, s string) int {
+	for i, t := range texts {
+		if strings.Contains(t, s) {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestImageIsTheFirstUpdate(t *testing.T) {
+	u, _ := testUI(t)
+	u.open("updates")
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	texts := tt.Texts()
+	img := indexOf(texts, "Immagine di sistema")
+	for _, other := range []string{"KDE Store", "Cargo", "Flatpak"} {
+		if i := indexOf(texts, other); img < 0 || i < img {
+			t.Errorf("%q (%d) before the image (%d): %v", other, i, img, texts)
+		}
+	}
+	if !tt.HasText("45.20261217.2 → 45.20261224") {
+		t.Errorf("no versions: %v", texts)
+	}
+	if plans := u.selectedUpdates(); len(plans) == 0 || plans[0].Package.Kind != model.Image {
+		t.Errorf("the image is not the first selected: %+v", plans)
+	}
+}
+
+func TestStagedImageWaitsForReboot(t *testing.T) {
+	read := service.Fake()
+	read.System = func() sources.System {
+		return sources.System{Name: "Aurora DX", Booted: "45.20261217.2", Staged: "45.20261222.1"}
+	}
+	read.CheckImage = func() string { return "" } // rpm-ostree: "No updates available", the staged one is the latest
+	read.Updates = func(func(model.Kind) bool) map[string]string { return nil }
+	svc := service.New(read, &settings.Store{Path: filepath.Join(t.TempDir(), "settings.json")})
+	u := New(svc, &catalog.Images{Dir: t.TempDir()})
+	for range 400 {
+		if !svc.Scanning() && !svc.Checking() {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	u.open("updates")
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	if !tt.HasText("Pronta per il prossimo riavvio: 45.20261217.2 → 45.20261222.1") || tt.HasText("Tutto aggiornato") {
+		t.Errorf("staged image: %v", tt.Texts())
 	}
 }

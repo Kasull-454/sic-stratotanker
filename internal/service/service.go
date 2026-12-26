@@ -84,6 +84,7 @@ type Service struct {
 	checking  bool
 	system    sources.System
 	image     string // the newer image, "" none
+	imaging   bool   // the image being checked
 	lists     map[string]*List
 	details   map[string]*detailsState
 	jobs      map[string]*Job
@@ -155,18 +156,31 @@ func (s *Service) Refresh() {
 		sys := s.Read.System()
 		pkgs, errs := s.Read.Installed(s.enabled)
 		sort.Slice(pkgs, func(i, j int) bool { return strings.ToLower(pkgs[i].Name) < strings.ToLower(pkgs[j].Name) })
+		imaging := s.enabled(model.Image)
 		s.mu.Lock()
 		s.system, s.installed, s.errs, s.scanning, s.checking = sys, pkgs, errs, false, true
+		s.imaging = imaging
 		s.mu.Unlock()
 		s.changed()
 
+		// the image (ujust update) apart and at once: it comes first in the
+		// list, it must not wait for the others
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			image := ""
+			if s.enabled(model.Image) {
+				image = s.Read.CheckImage()
+			}
+			s.mu.Lock()
+			s.image, s.imaging = image, false
+			s.mu.Unlock()
+			s.changed()
+		}()
 		updates := s.Read.Updates(s.enabled)
-		image := ""
-		if s.enabled(model.Image) {
-			image = s.Read.CheckImage()
-		}
+		<-done
 		s.mu.Lock()
-		s.updates, s.image, s.checking = updates, image, false
+		s.updates, s.checking = updates, false
 		s.mu.Unlock()
 		s.changed()
 	}()
@@ -179,6 +193,9 @@ func (s *Service) Checking() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.c
 
 // System is the system image, as read last.
 func (s *Service) System() sources.System { s.mu.Lock(); defer s.mu.Unlock(); return s.system }
+
+// CheckingImage is whether the registry is being asked for a newer image.
+func (s *Service) CheckingImage() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.imaging }
 
 // ImageUpdate is the newer system image, "" when there is none.
 func (s *Service) ImageUpdate() string { s.mu.Lock(); defer s.mu.Unlock(); return s.image }

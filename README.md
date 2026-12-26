@@ -42,7 +42,8 @@ branch [`v1`](https://github.com/Kasull-454/sic-stratotanker/tree/v1).
 - **Ricerca:** nell'intestazione, sempre centrata nella finestra. Un clic, o una lettera digitata da qualunque pagina,
   apre i risultati. Negli Aggiornamenti al suo posto c'è "Aggiorna i selezionati".
 - **Sezioni:** Home (banner in evidenza e le liste di Flathub), Categorie, Bundle, Installati (filtro e tipi),
-  Aggiornamenti (per tipo, con le caselle), Pacchetti locali, Impostazioni (le schede di v1), Informazioni.
+  Aggiornamenti (prima, sempre, l'immagine di sistema di `ujust update`, anche quando è già scaricata e aspetta il
+  riavvio; poi per tipo, con le caselle), Pacchetti locali, Impostazioni (le schede di v1), Informazioni.
 - **Impostazioni:** le schede di v1 (Tipi, Generale, Interfaccia, Tray, Avanzato, AppImage, Flatpak) e ScramJet: il
   container (nome, immagine, livello ABI), "Aggiorna le ricette", "Verifica il container", "Aggiorna il container",
   "Ricompila gli obsoleti", l'aggiunta di un repository di ricette. In Avanzato l'esportazione e l'importazione

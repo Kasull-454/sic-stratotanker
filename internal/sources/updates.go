@@ -96,7 +96,10 @@ func ReadSystem() System {
 	return s
 }
 
-var reCheckVersion = regexp.MustCompile(`(?m)^\s*Version:\s*(\S+)`)
+var (
+	reCheckVersion = regexp.MustCompile(`(?m)^\s*Version:\s*(\S+)`)
+	reCheckDigest  = regexp.MustCompile(`(?m)^\s*(?:Digest|Commit):\s*(?:sha256:)?(\S+)`)
+)
 
 // CheckImage asks the registry for a newer image, as v1's ujust gem does
 // (`rpm-ostree upgrade --check`, which changes nothing): its version, ""
@@ -112,6 +115,9 @@ func CheckImage() string {
 	}
 	if m := reCheckVersion.FindStringSubmatch(after); m != nil {
 		return m[1]
+	}
+	if m := reCheckDigest.FindStringSubmatch(after); m != nil {
+		return m[1][:min(12, len(m[1]))] // no version: the digest, short, as v1 shows it
 	}
 	return "nuova immagine"
 }
