@@ -75,7 +75,7 @@ branch [`v1`](https://github.com/Kasull-454/sic-stratotanker/tree/v1).
 go run ./cmd/stratotanker
 ```
 
-Usa libchiyuki v0.4.0. Per provarla con una copia locale di libchiyuki: `go work init . ../libchiyuki` (go.work non
+Usa libchiyuki v0.5.0. Per provarla con una copia locale di libchiyuki: `go work init . ../libchiyuki` (go.work non
 è nel repo).
 
 Test e istantanee PNG, con dati finti e senza aprire finestre:
