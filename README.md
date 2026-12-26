@@ -70,13 +70,12 @@ branch [`v1`](https://github.com/Kasull-454/sic-stratotanker/tree/v1).
 
 ## Provarla
 
-Per ora serve la copia locale di libchiyuki, perché kiriGO (e la sua barra laterale riducibile) non è ancora in una
-versione pubblicata:
-
 ```bash
-go work init . ../libchiyuki      # una volta; go.work non è nel repo
 go run ./cmd/stratotanker
 ```
+
+Usa libchiyuki v0.4.0. Per provarla con una copia locale di libchiyuki: `go work init . ../libchiyuki` (go.work non
+è nel repo).
 
 Test e istantanee PNG, con dati finti e senza aprire finestre:
 

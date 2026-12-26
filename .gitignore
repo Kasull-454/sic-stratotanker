@@ -1,4 +1,4 @@
-# the local copy of libchiyuki (kiriGO is not in a tagged version yet)
+# a local copy of libchiyuki, to try changes to it
 go.work
 go.work.sum
 /stratotanker-v2
