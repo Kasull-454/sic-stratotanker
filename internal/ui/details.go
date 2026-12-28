@@ -17,9 +17,7 @@ import (
 // their output.
 func (u *UI) detailsPage(pkg model.Package) *kirigo.Page {
 	return &kirigo.Page{Key: "details-" + pkg.Key(), Closable: true,
-		// Resizable (OnResize: u.saveDetailsWidth) waits for kiriGO's fix: in v0.5.4
-		// closing a resizable page panics in its resize handle
-		Width: u.detailsWidth(), MinWidth: 24,
+		Width: u.detailsWidth(), MinWidth: 24, Resizable: true, OnResize: u.saveDetailsWidth,
 		Content: func(c *ui.Context, pc *kirigo.PageContext) {
 			p := pc.Palette
 			cur := pkg
