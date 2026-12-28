@@ -22,8 +22,11 @@ import (
 // searchW is the search field's width: twice the "Aggiorna tutto" button's
 // (updateW), which takes its place in the Aggiornamenti page.
 const (
-	updateW = 190
-	searchW = 2 * updateW
+	// listColumn is the width of a list beside its details, at least, in
+	// grid units: kiriGO gives the details the rest, down to their MinWidth.
+	listColumn = 26
+	updateW    = 190
+	searchW    = 2 * updateW
 )
 
 // UI is the window's state.
@@ -67,6 +70,9 @@ func New(svc *service.Service, images *catalog.Images) *UI {
 	u.App.HeaderCenter = u.headerCenter
 	u.App.HeaderCenterWidth = searchW
 	u.App.MenuAtStart = true // the app's menu at the top left, beside the sidebar
+	// listColumn is the narrowest the list beside the details gets: its
+	// rows keep their button inside it
+	u.App.ColumnWidth = listColumn
 	u.updates.selected = map[string]bool{}
 	u.failedShown = map[string]bool{}
 	u.App.Pages.Push(u.homePage())

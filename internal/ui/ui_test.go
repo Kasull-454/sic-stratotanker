@@ -280,6 +280,11 @@ func TestSnapshots(t *testing.T) {
 				}
 			}
 		}},
+		{"home-details", 1180, 760, func(u *UI) { // the window as it opens: the list keeps its rows whole
+			if l := u.Svc.List("home:trending"); len(l.Packages) > 0 {
+				u.App.Pages.Push(u.detailsPage(l.Packages[0]))
+			}
+		}},
 		{"narrow", 480, 820, func(u *UI) {}},
 		{"output", 1300, 820, func(u *UI) {
 			u.open("updates")
