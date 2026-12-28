@@ -16,8 +16,10 @@ import (
 // it is, its screenshots (Flathub's), the commands of its operations and
 // their output.
 func (u *UI) detailsPage(pkg model.Package) *kirigo.Page {
-	return &kirigo.Page{Key: "details-" + pkg.Key(),
-		Actions: []kirigo.Action{{Text: "Chiudi", Icon: "window-close", Do: func() { u.App.Pages.PopTo(0) }}},
+	return &kirigo.Page{Key: "details-" + pkg.Key(), Closable: true,
+		// Resizable (OnResize: u.saveDetailsWidth) waits for kiriGO's fix: in v0.5.4
+		// closing a resizable page panics in its resize handle
+		Width: u.detailsWidth(), MinWidth: 24,
 		Content: func(c *ui.Context, pc *kirigo.PageContext) {
 			p := pc.Palette
 			cur := pkg
@@ -232,7 +234,7 @@ func (u *UI) allBundles() []catalog.Bundle {
 func (u *UI) bundlePage(b catalog.Bundle) *kirigo.Page {
 	var page *kirigo.Page
 	page = &kirigo.Page{Title: b.Name, Key: "bundle-" + b.Key,
-		Actions: []kirigo.Action{{Text: "Chiudi", Icon: "window-close", Do: func() { u.App.Pages.PopTo(0) }}},
+		Closable: true,
 		Content: func(c *ui.Context, pc *kirigo.PageContext) {
 			ui.Text(c, b.Description).TextColor(pc.Palette.ViewText)
 			var pkgs []model.Package
@@ -268,4 +270,22 @@ func (u *UI) bundlePage(b catalog.Bundle) *kirigo.Page {
 			}
 		}}
 	return page
+}
+
+// detailsDefaultWidth is the details' width beside a list, in grid units,
+// until the user drags it.
+const detailsDefaultWidth = 30
+
+func (u *UI) detailsWidth() float32 {
+	if w := u.Svc.Settings().DetailsWidth; w > 0 {
+		return w
+	}
+	return detailsDefaultWidth
+}
+
+// saveDetailsWidth keeps the width the user dragged the details to.
+func (u *UI) saveDetailsWidth(w float32) {
+	s := u.Svc.Settings()
+	s.DetailsWidth = w
+	u.Svc.SetSettings(s)
 }

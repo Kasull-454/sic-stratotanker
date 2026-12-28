@@ -22,6 +22,9 @@ type Settings struct {
 	CheckUpdates bool `json:"check_updates"`
 	// Interfaccia
 	SidebarCollapsed bool `json:"sidebar_collapsed"`
+	// DetailsWidth is the width of the details beside a list, in grid
+	// units, as the user dragged it (0: kiriGO's).
+	DetailsWidth float32 `json:"details_width,omitempty"`
 	// Tray
 	TrayAutostart bool   `json:"tray_autostart"`
 	Interval      string `json:"interval"`

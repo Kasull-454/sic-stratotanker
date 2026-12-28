@@ -66,6 +66,7 @@ func New(svc *service.Service, images *catalog.Images) *UI {
 		Header: u.sidebarHeader, Footer: u.sidebarFooter}
 	u.App.HeaderCenter = u.headerCenter
 	u.App.HeaderCenterWidth = searchW
+	u.App.MenuAtStart = true // the app's menu at the top left, beside the sidebar
 	u.updates.selected = map[string]bool{}
 	u.failedShown = map[string]bool{}
 	u.App.Pages.Push(u.homePage())

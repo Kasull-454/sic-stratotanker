@@ -160,6 +160,16 @@ func TestDetailsBesideAndUninstallAsks(t *testing.T) {
 	if u.App.Pages.Depth() != 2 || !tt.HasText("$ flatpak uninstall --system --noninteractive -y org.kde.kdenlive") {
 		t.Fatalf("details: depth %d, %v", u.App.Pages.Depth(), tt.Texts())
 	}
+	// beside the list: kiriGO's close, which leaves the list
+	tt.Advance(time.Second) // past the details sliding in
+	tt.Frame()
+	if err := tt.Click("Chiudi vista laterale"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if u.App.Pages.Depth() != 1 {
+		t.Fatalf("closing the details: depth %d", u.App.Pages.Depth())
+	}
 	// the details alone: their Disinstalla is the only one
 	for _, p := range u.Svc.Installed() {
 		if p.ID == "org.kde.kdenlive" {

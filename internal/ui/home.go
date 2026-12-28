@@ -120,7 +120,7 @@ func (u *UI) categoriesPage() *kirigo.Page {
 func (u *UI) categoryPage(cat catalog.Category) *kirigo.Page {
 	var page *kirigo.Page
 	page = &kirigo.Page{Title: cat.Label, Key: "category-" + cat.Key,
-		Actions: []kirigo.Action{{Text: "Chiudi", Icon: "window-close", Do: func() { u.App.Pages.PopTo(0) }}},
+		Closable: true,
 		Content: func(c *ui.Context, pc *kirigo.PageContext) {
 			l := u.Svc.List("category:" + cat.Key)
 			if placeholderList(c, pc, l, "Nessuna app in questa categoria") {
