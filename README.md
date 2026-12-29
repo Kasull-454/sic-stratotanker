@@ -38,16 +38,19 @@ branch [`v1`](https://github.com/Kasull-454/sic-stratotanker/tree/v1).
 ## Com'è fatta
 
 - **Barra laterale:** in cima la distribuzione, con gli aggiornamenti e gli installati (il logo la riduce alle icone e
-  la estende); poi le sezioni; in fondo "Aggiungi un pacchetto".
+  la estende); poi le sezioni; in fondo "Aggiungi un pacchetto" e "Impostazioni & info".
 - **Ricerca:** nell'intestazione, sempre centrata nella finestra. Un clic, o una lettera digitata da qualunque pagina,
   apre i risultati. Negli Aggiornamenti al suo posto c'è "Aggiorna i selezionati".
 - **Sezioni:** Home (banner in evidenza e le liste di Flathub), Categorie, Bundle, Installati (filtro e tipi),
   Aggiornamenti (prima, sempre, l'immagine di sistema di `ujust update`, anche quando è già scaricata e aspetta il
-  riavvio; poi per tipo, con le caselle), Pacchetti locali, Impostazioni (le schede di v1), Informazioni.
-- **Impostazioni:** le schede di v1 (Tipi, Generale, Interfaccia, Tray, Avanzato, AppImage, Flatpak) e ScramJet: il
-  container (nome, immagine, livello ABI), "Aggiorna le ricette", "Verifica il container", "Aggiorna il container",
-  "Ricompila gli obsoleti", l'aggiunta di un repository di ricette. In Avanzato l'esportazione e l'importazione
-  dell'elenco delle app, nel formato di v1 (`bauh-apps`) con in più Homebrew, Cargo, rpm-ostree e ScramJet.
+  riavvio; poi per tipo, con le caselle), Pacchetti locali.
+- **Impostazioni:** quelle standard di kiriGO, come in tutte le app libchiyuki: "Impostazioni & info" in fondo
+  alla barra laterale (o Ctrl+,) apre una finestra a parte, con le sezioni nella sua barra laterale e Informazioni
+  in fondo. Ogni modifica si salva subito. Le sezioni: Generale, Aspetto, poi quelle di v1 (Tipi, Flatpak,
+  AppImage, Tray, Avanzato) e ScramJet: il container (nome, immagine, livello ABI), "Aggiorna le ricette",
+  "Verifica il container", "Aggiorna il container", "Ricompila gli obsoleti", l'aggiunta di un repository di
+  ricette. In Avanzato l'esportazione e l'importazione dell'elenco delle app, nel formato di v1 (`bauh-apps`) con
+  in più Homebrew, Cargo, rpm-ostree e ScramJet.
 - **Output:** in una finestra a parte, che segue l'ultima riga e si copia; si apre da sola per le operazioni vere e
   quando una fallisce.
 - **Dettagli:** si aprono accanto alla lista, con le schermate e la descrizione di Flathub, i comandi che verranno

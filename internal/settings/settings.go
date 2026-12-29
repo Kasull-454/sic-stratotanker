@@ -54,6 +54,26 @@ func Default() Settings {
 // Enabled is whether a kind is on.
 func (s Settings) Enabled(k model.Kind) bool { return !s.Disabled[k] }
 
+// Clone is s with maps and lists of its own: changing it leaves s as it is.
+func (s Settings) Clone() Settings {
+	if s.Disabled != nil {
+		d := make(map[model.Kind]bool, len(s.Disabled))
+		for k, v := range s.Disabled {
+			d[k] = v
+		}
+		s.Disabled = d
+	}
+	s.Recipes = append([]string(nil), s.Recipes...)
+	if s.Bundles != nil {
+		b := make([]Bundle, len(s.Bundles))
+		for i, x := range s.Bundles {
+			b[i] = Bundle{Name: x.Name, IDs: append([]string(nil), x.IDs...)}
+		}
+		s.Bundles = b
+	}
+	return s
+}
+
 // Store keeps the settings in their file.
 type Store struct {
 	Path string // "" is the default file

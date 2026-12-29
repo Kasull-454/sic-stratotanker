@@ -11,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/Kasull-454/libchiyuki/kirigo"
+
 	"github.com/Kasull-454/stratotanker-v2/internal/catalog"
 	"github.com/Kasull-454/stratotanker-v2/internal/model"
 	"github.com/Kasull-454/stratotanker-v2/internal/provider"
@@ -223,29 +225,57 @@ func TestLocalFindsNoRemoteAndOffersOne(t *testing.T) {
 	}
 }
 
-func TestSettingsTabs(t *testing.T) {
-	u, _ := testUI(t)
-	u.open("settings")
-	tt := ui.NewTester(u.View, 1300, 800)
-	frames(tt, 2)
-	for _, tab := range settingsTabs {
-		if !tt.HasText(tab) {
-			t.Errorf("no tab %q", tab)
+// settingsView is a section of the settings, in a kiriGO window as the
+// settings' own window shows it (kiriGO opens that one as a real window).
+func settingsView(u *UI, title string) func(*ui.Context) {
+	k := &kirigo.App{AppID: "stratotanker"}
+	for _, s := range u.App.Settings.Sections {
+		if s.Title == title {
+			k.Pages.Push(&kirigo.Page{Key: title, Title: title, Content: s.Content, Bare: s.Bare})
 		}
 	}
-	for i := range settingsTabs { // every tab builds (a panic would end the window)
-		u.settings.tab = i
-		frames(tt, 1)
+	return k.View
+}
+
+var settingsSections = []string{secGeneral, secLook, secKinds, secFlatpak, secAppImage, secScramJet, secTray, secAdvanced}
+
+func TestSettingsAreKiriGOs(t *testing.T) {
+	u, _ := testUI(t)
+	tt := ui.NewTester(u.View, 1300, 800)
+	frames(tt, 2)
+	// kiriGO's entry at the bottom of the sidebar, no sections of their own
+	texts := tt.Texts()
+	if indexOf(texts, "Impostazioni & info") < 0 {
+		t.Errorf("no Impostazioni & info: %v", texts)
 	}
-	u.settings.tab = 0
-	frames(tt, 1)
-	if err := tt.Click("KDE Store"); err != nil {
+	for _, s := range texts {
+		if s == "Impostazioni" || s == "Informazioni" {
+			t.Errorf("a section %q in the sidebar: %v", s, texts)
+		}
+	}
+	var titles []string
+	for _, s := range u.App.Settings.Sections {
+		titles = append(titles, s.Title)
+	}
+	if strings.Join(titles, ",") != strings.Join(settingsSections, ",") {
+		t.Errorf("sections %v, want %v (Generale and Aspetto first)", titles, settingsSections)
+	}
+	for _, title := range settingsSections { // every section builds (a panic would end the window)
+		st := ui.NewTester(settingsView(u, title), 900, 660)
+		frames(st, 2)
+	}
+	// a change is saved at once: no Cambia
+	st := ui.NewTester(settingsView(u, secKinds), 900, 660)
+	frames(st, 2)
+	if err := st.Click("Gestisci KDE Store"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Click("Cambia")
-	frames(tt, 10)
+	frames(st, 10)
 	if !u.Svc.Settings().Disabled["kde"] {
 		t.Error("KDE Store was not turned off")
+	}
+	if st.HasText("Cambia") {
+		t.Error("a Cambia button is still there")
 	}
 }
 
@@ -266,12 +296,6 @@ func TestSnapshots(t *testing.T) {
 		{"installed", 1300, 820, func(u *UI) { u.open("installed") }},
 		{"categories", 1300, 820, func(u *UI) { u.open("categories") }},
 		{"local", 1300, 900, func(u *UI) { u.open("local") }},
-		{"settings", 1300, 820, func(u *UI) { u.open("settings") }},
-		{"scramjet", 1300, 820, func(u *UI) { u.openSettingsTab("ScramJet") }},
-		{"avanzato", 1300, 820, func(u *UI) {
-			u.openSettingsTab("Avanzato")
-			u.loadImport([]byte(`{"format": "bauh-apps", "version": 1, "flatpak": [{"id": "org.kde.krita", "name": "Krita", "origin": "flathub"}], "brew": ["fastfetch"]}`), nil)
-		}},
 		{"details", 1300, 820, func(u *UI) {
 			u.open("installed")
 			for _, p := range u.Svc.Installed() {
@@ -309,21 +333,41 @@ func TestSnapshots(t *testing.T) {
 		png.Encode(f, tt.Image())
 		f.Close()
 	}
+	// the settings' sections, as their window shows them
+	for _, title := range []string{secGeneral, secKinds, secScramJet, secAdvanced} {
+		u, _ := testUI(t)
+		if title == secAdvanced {
+			u.loadImport([]byte(`{"format": "bauh-apps", "version": 1, "flatpak": [{"id": "org.kde.krita", "name": "Krita", "origin": "flathub"}], "brew": ["fastfetch"]}`), nil)
+		}
+		tt := ui.NewTester(settingsView(u, title), 900, 660)
+		frames(tt, 3)
+		f, err := os.Create(filepath.Join(out, "settings-"+strings.ToLower(title)+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
 }
 
 func TestImportInstallsTheMissing(t *testing.T) {
 	u, real := testUI(t)
-	u.openSettingsTab("Avanzato")
 	u.loadImport([]byte(`{"format": "bauh-apps", "version": 1, "flatpak": [{"id": "org.kde.krita", "name": "Krita", "origin": "flathub"}],
 		"appimage": [], "brew": ["fastfetch", "htop"]}`), nil)
-	tt := ui.NewTester(u.View, 1300, 820)
-	frames(tt, 2)
-	if !tt.HasText("Da installare: 2 su 2") || !tt.HasText("fastfetch") {
-		t.Fatalf("import: %v", tt.Texts())
+	st := ui.NewTester(settingsView(u, secAdvanced), 900, 660)
+	frames(st, 2)
+	if !st.HasText("Da installare: 2 su 2") || !st.HasText("fastfetch") {
+		t.Fatalf("import: %v", st.Texts())
 	}
-	if err := tt.Click("Installa i selezionati (2)"); err != nil {
+	if err := st.Click("Installa i selezionati (2)"); err != nil {
 		t.Fatal(err)
 	}
+	// the question is in the main window (on a page with no Installa of its own)
+	if !u.confirmOn {
+		t.Fatal("no question")
+	}
+	u.open("categories")
+	tt := ui.NewTester(u.View, 1300, 820)
 	frames(tt, 2)
 	if err := tt.Click("Installa"); err != nil {
 		t.Fatal(err)

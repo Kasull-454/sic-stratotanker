@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -19,144 +20,183 @@ import (
 	"github.com/Kasull-454/stratotanker-v2/internal/sources"
 )
 
-// settingsState is the settings page's: the tab, and the settings being
-// changed (saved with Cambia, as v1's window).
+// settingsState is what the settings' sections keep between frames: the
+// settings themselves are saved at each change, as in every kiriGO app.
 type settingsState struct {
-	tab     int
-	draft   settings.Settings
-	editing bool // draft holds the page's changes
-	saved   bool
-	// the ScramJet tab: its config, read as the page opens, and the
+	// the ScramJet section: its config, read as the window opens, and the
 	// repository to add
 	scramjet map[string]string
 	recipes  int
+	read     bool
 	repo     string
-	// the Avanzato tab: the list exported, or read to import
+	// the Avanzato section: the list exported, or read to import
 	exported  string // what the last export said
 	importErr string
 	importing []model.Package
 	importOff map[string]bool // the packages unchecked
 }
 
-var settingsTabs = []string{"Tipi", "Generale", "Interfaccia", "Tray", "Avanzato", "AppImage", "Flatpak", "ScramJet"}
+// The settings' sections, as kiriGO's settings window shows them:
+// Generale and Aspetto first, then StratoTanker's own (v1's tabs).
+const (
+	secGeneral  = "Generale"
+	secLook     = "Aspetto"
+	secKinds    = "Tipi"
+	secFlatpak  = "Flatpak"
+	secAppImage = "AppImage"
+	secScramJet = "ScramJet"
+	secTray     = "Tray"
+	secAdvanced = "Avanzato"
+)
 
-// kindsOfSettings are the kinds of the Tipi tab, v1's.
+// kindsOfSettings are the kinds of the Tipi section, v1's.
 var kindsOfSettings = []model.Kind{model.AppImage, model.Brew, model.Cargo, model.Flatpak, model.KDE, model.OSTree,
 	model.ScramJet, model.Image}
 
-func (u *UI) settingsPage() *kirigo.Page {
-	u.settings.draft, u.settings.editing, u.settings.saved = u.Svc.Settings(), true, false
-	u.settings.scramjet, u.settings.recipes = sources.ScramJetConfig(), len(sources.ScramJetRecipes())
-	return &kirigo.Page{Key: "settings",
-		Content: func(c *ui.Context, pc *kirigo.PageContext) {
-			p := pc.Palette
-			d := &u.settings.draft
-			ui.Tabs(c, &u.settings.tab, settingsTabs...).Label("Schede delle impostazioni")
-			switch settingsTabs[u.settings.tab] {
-			case "Tipi":
-				ui.Text(c, "Controlla i tipi di applicazioni che desideri gestire").TextColor(p.MutedText)
-				ui.Column(c).Gap(6).Padding(4, 8).Children(func() {
-					for _, k := range kindsOfSettings {
-						on := d.Enabled(k)
-						if ui.Checkbox(c.Key(k), &on, k.Label()).Changed() {
-							if d.Disabled == nil {
-								d.Disabled = map[model.Kind]bool{}
-							}
-							if on {
-								delete(d.Disabled, k)
-							} else {
-								d.Disabled[k] = true
-							}
-						}
-					}
-				})
-			case "Generale":
-				kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
-					f.Row("Aggiornamenti", func() {
-						ui.Checkbox(c, &d.CheckUpdates, "Controlla gli aggiornamenti all'avvio")
-					})
-				})
-			case "Interfaccia":
-				kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
-					f.Row("Barra laterale", func() { ui.Checkbox(c, &d.SidebarCollapsed, "Ridotta alle icone") })
-				})
-				kirigo.InlineMessage(c, pc, kirigo.Information,
-					"Colori, icone e stile vengono da Plasma e dalle preferenze Chiyuki (chiyukiappsrc).")
-			case "Tray":
-				kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
-					f.Row("Avvio", func() { ui.Checkbox(c, &d.TrayAutostart, "Avvia con la sessione") })
-					f.Row("Controllo", func() {
-						ui.Select(c, &d.Interval, []string{"Ogni 30 minuti", "Ogni ora", "Ogni 6 ore", "Mai"}).Label("Intervallo")
-					})
-					f.Row("Notifiche", func() { ui.Checkbox(c, &d.Notify, "Notifica gli aggiornamenti") })
-				})
-				kirigo.InlineMessage(c, pc, kirigo.Warning, "La tray di v2 non c'è ancora: queste impostazioni vengono solo salvate.")
-			case "Avanzato":
-				u.portableTab(c, pc)
-				ui.Text(c, "Impostazioni: "+settingsPath()).Font(mono).FontSize(12).TextColor(p.MutedText).Selectable()
-			case "AppImage":
-				kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
-					f.Row("Cartella", func() { ui.TextInput(c, &d.AppImageDir).Label("Cartella delle AppImage").Grow(1) })
-				})
-				kirigo.InlineMessage(c, pc, kirigo.Information, "I repo GIT delle AppImage (GitHub, Codeberg, Forgejo) arriveranno da v1.")
-			case "Flatpak":
-				scope := 0
-				if d.FlatpakScope == model.System {
-					scope = 1
-				}
-				kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
-					f.Row("Installazione", func() {
-						if ui.Segmented(c, &scope, "Utente", "Sistema").Label("Installazione").Changed() {
-							d.FlatpakScope = scopeOf(scope)
-						}
-					})
-				})
-				ui.Text(c, "Dove vanno le app nuove: quelle installate restano nella loro installazione.").FontSize(12).TextColor(p.MutedText)
-			case "ScramJet":
+// settingsWindow is StratoTanker's settings in kiriGO's own window:
+// "Impostazioni & info" at the bottom of the sidebar opens it, with the
+// sections in its sidebar and Informazioni at its bottom.
+func (u *UI) settingsWindow() *kirigo.Settings {
+	return &kirigo.Settings{
+		Sections: []kirigo.SettingsSection{
+			{Title: secGeneral, Icon: "preferences-system", Content: u.prefs(u.generalSection)},
+			{Title: secLook, Icon: "preferences-desktop-theme", Content: u.prefs(u.lookSection)},
+			{Title: secKinds, Icon: "view-list-icons", Content: u.prefs(u.kindsSection)},
+			{Title: secFlatpak, Icon: model.Flatpak.Icon(), Content: u.prefs(u.flatpakSection)},
+			{Title: secAppImage, Icon: model.AppImage.Icon(), Content: u.prefs(u.appImageSection)},
+			{Title: secScramJet, Icon: model.ScramJet.Icon(), Content: func(c *ui.Context, pc *kirigo.PageContext) {
 				u.scramjetTab(c, pc)
-				return // its actions run at once: no Cambia
-			}
-			ui.Row(c).Gap(8).Padding(12, 0, 0, 0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				if u.settings.saved {
-					ui.Text(c, "Salvate").TextColor(p.Positive).Grow(1)
-				}
-				if ui.Button(c, "Annulla le modifiche").Clicked() {
-					u.settings.draft, u.settings.saved = u.Svc.Settings(), false
-				}
-				if ui.PrimaryButton(c, "Cambia").Clicked() {
-					if u.Svc.SetSettings(*d) == nil {
-						u.settings.saved = true
-						u.App.Sidebar.Collapsed = d.SidebarCollapsed
+			}},
+			{Title: secTray, Icon: "preferences-desktop-notification", Content: u.prefs(u.traySection)},
+			{Title: secAdvanced, Icon: "configure", Content: func(c *ui.Context, pc *kirigo.PageContext) {
+				u.portableTab(c, pc)
+				kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+					f.Section("File")
+					f.Row("Impostazioni", func() {
+						ui.Text(c, settingsPath()).Font(mono).FontSize(12).TextColor(pc.Palette.MutedText).Selectable()
+					})
+				})
+			}},
+		},
+		About: kirigo.About{
+			Icon:    "stratotanker",
+			Tagline: "Gestore di applicazioni per sistemi immutabili",
+			License: "GPL-3.0",
+			Website: "https://github.com/Kasull-454/sic-stratotanker",
+			Credits: []kirigo.Credit{
+				{Name: "ryomarket", What: "di Ryoku, GPL-3.0: un pacchetto, un piano di comandi da mostrare prima di eseguirli",
+					URL: "https://github.com/Ryoku-dev/ryomarket"},
+				{Name: "glazepkg", What: "di neur0map, GPL-3.0: Flatpak, Homebrew e Cargo, in internal/glaze",
+					URL: "https://github.com/neur0map/glazepkg"},
+				{Name: "StratoTanker v1", What: "fork di bauh di Vinícius Moreira: Flathub, rpm-ostree, KDE Store, bundle, immagine di sistema",
+					URL: "https://github.com/Kasull-454/sic-stratotanker/tree/v1"},
+			},
+			Content: func(c *ui.Context, pc *kirigo.PageContext) {
+				kirigo.InlineMessage(c, pc, kirigo.Information,
+					"Le operazioni chiedono conferma e poi si eseguono davvero. Fingono ancora (mostrano i comandi senza eseguirli): "+
+						"ujust update, le AppImage, installazione e rimozione dal KDE Store.")
+			},
+		},
+		OnClose: func() { u.settings.read = false }, // ScramJet's config, read again at the next opening
+	}
+}
+
+// prefs is a section that changes the settings: it gets them, and what it
+// changed is saved at once.
+func (u *UI) prefs(body func(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings)) func(*ui.Context, *kirigo.PageContext) {
+	return func(c *ui.Context, pc *kirigo.PageContext) {
+		before := u.Svc.Settings()
+		d := before.Clone()
+		body(c, pc, &d)
+		if !reflect.DeepEqual(before, d) {
+			u.saveSettings(d)
+		}
+	}
+}
+
+func (u *UI) saveSettings(d settings.Settings) {
+	if u.Svc.SetSettings(d) == nil {
+		u.App.Sidebar.Collapsed = d.SidebarCollapsed
+		u.invalidate()
+	}
+}
+
+func (u *UI) generalSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
+	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+		f.Section("Aggiornamenti")
+		f.Row("Controlla all'avvio", func() { ui.Switch(c, &d.CheckUpdates).Label("Controlla gli aggiornamenti all'avvio") })
+	})
+}
+
+func (u *UI) lookSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
+	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+		f.Section("Barra laterale")
+		f.Row("Ridotta alle icone", func() { ui.Switch(c, &d.SidebarCollapsed).Label("Barra laterale ridotta alle icone") })
+	})
+	kirigo.InlineMessage(c, pc, kirigo.Information,
+		"Colori, icone, stile e trasparenza vengono da Plasma e dalle preferenze Chiyuki (Chiyuki MakeUp, chiyukiappsrc).")
+}
+
+func (u *UI) kindsSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
+	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+		f.Section("Tipi di applicazioni da gestire")
+		for _, k := range kindsOfSettings {
+			f.Row(k.Label(), func() {
+				on := d.Enabled(k)
+				if ui.Switch(c.Key(k), &on).Label("Gestisci " + k.Label()).Changed() {
+					if d.Disabled == nil {
+						d.Disabled = map[model.Kind]bool{}
+					}
+					if on {
+						delete(d.Disabled, k)
+					} else {
+						d.Disabled[k] = true
 					}
 				}
 			})
-		}}
+		}
+	})
+}
+
+func (u *UI) flatpakSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
+	scope := 0
+	if d.FlatpakScope == model.System {
+		scope = 1
+	}
+	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+		f.Section("Installazione")
+		f.Row("App nuove", func() {
+			if ui.Segmented(c, &scope, "Utente", "Sistema").Label("Installazione delle app nuove").Changed() {
+				d.FlatpakScope = scopeOf(scope)
+			}
+		})
+	})
+	ui.Text(c, "Dove vanno le app nuove: quelle installate restano nella loro installazione.").FontSize(12).
+		TextColor(pc.Palette.MutedText)
+}
+
+func (u *UI) appImageSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
+	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+		f.Section("AppImage")
+		f.Row("Cartella", func() { ui.TextInput(c, &d.AppImageDir).Label("Cartella delle AppImage").Grow(1) })
+	})
+	kirigo.InlineMessage(c, pc, kirigo.Information, "I repo GIT delle AppImage (GitHub, Codeberg, Forgejo) arriveranno da v1.")
+}
+
+func (u *UI) traySection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
+	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
+		f.Section("Tray")
+		f.Row("Avvia con la sessione", func() { ui.Switch(c, &d.TrayAutostart).Label("Avvia con la sessione") })
+		f.Row("Controllo", func() {
+			ui.Select(c, &d.Interval, []string{"Ogni 30 minuti", "Ogni ora", "Ogni 6 ore", "Mai"}).Label("Intervallo")
+		})
+		f.Row("Notifiche", func() { ui.Switch(c, &d.Notify).Label("Notifica gli aggiornamenti") })
+	})
+	kirigo.InlineMessage(c, pc, kirigo.Warning, "La tray di v2 non c'è ancora: queste impostazioni vengono solo salvate.")
 }
 
 func settingsPath() string {
 	return (&settings.Store{}).File()
-}
-
-func (u *UI) aboutPage() *kirigo.Page {
-	return &kirigo.Page{Key: "about",
-		Content: func(c *ui.Context, pc *kirigo.PageContext) {
-			kirigo.PlaceholderMessage(c, pc, "help-about", "StratoTanker v2",
-				"Gestore di applicazioni per sistemi immutabili, in Go con kiriGO: Flatpak, AppImage, Homebrew, Cargo, KDE Store, ScramJet, rpm-ostree.")
-			kirigo.Card(c, pc, func() {
-				kirigo.Heading(c, pc, "Da dove viene", 3)
-				for i, s := range []string{
-					"Impostazione (un pacchetto, un piano di comandi da mostrare prima di eseguirli): ryomarket di Ryoku, GPL-3.0.",
-					"Flatpak, Homebrew e Cargo: il codice di glazepkg di neur0map (GPL-3.0), copiato in internal/glaze e corretto.",
-					"Flathub, rpm-ostree, KDE Store, bundle e immagine di sistema: StratoTanker v1, fork di bauh di Vinícius Moreira.",
-					"Finestra, colori e menu di Plasma: libchiyuki (kiriGO).",
-				} {
-					ui.Text(c.Key(i), "• "+s).TextColor(pc.Palette.ViewText)
-				}
-			})
-			kirigo.InlineMessage(c, pc, kirigo.Information,
-				"Le operazioni chiedono conferma e poi si eseguono davvero. Fingono ancora (mostrano i comandi senza eseguirli): "+
-					"ujust update, le AppImage, installazione e rimozione dal KDE Store.")
-		}}
 }
 
 // scramjetTab is ScramJet's own actions: its recipes, its build container
@@ -167,6 +207,9 @@ func (u *UI) scramjetTab(c *ui.Context, pc *kirigo.PageContext) {
 		kirigo.PlaceholderMessage(c, pc, "run-build", "ScramJet non è installato",
 			"Il comando scramjet non c'è né nel PATH né in ~/.local/bin.")
 		return
+	}
+	if !u.settings.read {
+		u.settings.scramjet, u.settings.recipes, u.settings.read = sources.ScramJetConfig(), len(sources.ScramJetRecipes()), true
 	}
 	cfg := u.settings.scramjet
 	installed := 0

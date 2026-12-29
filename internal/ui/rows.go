@@ -141,6 +141,9 @@ func (u *UI) ask(plan provider.Plan) {
 		return
 	}
 	u.confirm, u.confirmOn = &plan, true
+	if u.App.SettingsOpen() && u.App.Window != nil {
+		u.App.Window.Focus() // the question is in the main window: asked from the settings, it comes in front
+	}
 	u.invalidate()
 }
 

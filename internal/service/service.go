@@ -119,7 +119,7 @@ func (s *Service) changed() {
 func (s *Service) Settings() settings.Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.settings
+	return s.settings.Clone() // the caller's to change: SetSettings compares it with these
 }
 
 // SetSettings changes and saves the settings; a kind turned on or off

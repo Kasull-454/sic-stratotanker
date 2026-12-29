@@ -69,7 +69,8 @@ func New(svc *service.Service, images *catalog.Images) *UI {
 	svc.Changed = u.invalidate
 	images.Changed = u.invalidate
 	u.App.Sidebar = kirigo.Sidebar{Collapsible: true, NoToggle: true, Collapsed: svc.Settings().SidebarCollapsed,
-		Header: u.sidebarHeader, Footer: u.sidebarFooter}
+		Header: u.sidebarHeader}
+	u.App.Settings = u.settingsWindow() // "Impostazioni & info" at the bottom of the sidebar
 	u.App.HeaderCenter = u.headerCenter
 	u.App.HeaderCenterWidth = searchW
 	u.App.MenuAtStart = true // the app's menu at the top left, beside the sidebar
@@ -84,9 +85,14 @@ func New(svc *service.Service, images *catalog.Images) *UI {
 	return u
 }
 
+// invalidate redraws the windows: the main one and the settings', which
+// show the operations' progress too.
 func (u *UI) invalidate() {
-	if u.App.Window != nil {
-		u.App.Window.Invalidate()
+	if u.App.Window == nil {
+		return
+	}
+	for _, w := range mygo.Windows() {
+		w.Invalidate()
 	}
 }
 
@@ -124,8 +130,6 @@ func (u *UI) sections() []section {
 		{"installed", "Installati", "drive-harddisk", u.installedPage},
 		{"updates", updates, "update-none", u.updatesPage},
 		{"local", "Pacchetti locali", "document-import", u.localPage},
-		{"settings", "Impostazioni", "configure", u.settingsPage},
-		{"about", "Informazioni", "help-about", u.aboutPage},
 	}
 }
 
@@ -144,6 +148,9 @@ func (u *UI) drawer() {
 		u.App.Drawer = append(u.App.Drawer, kirigo.Action{Text: s.text, Icon: s.icon, Checked: u.section == s.key,
 			Do: func() { u.open(s.key) }})
 	}
+	// at the bottom, above kiriGO's "Impostazioni & info": v1's "add a package"
+	u.App.Sidebar.Bottom = []kirigo.Action{{Key: "add-package", Text: "Aggiungi un pacchetto", Icon: "package-x-generic",
+		Do: func() { u.open("local") }}}
 }
 
 // open shows a section.
@@ -205,40 +212,6 @@ func (u *UI) saveCollapsed() {
 	s := u.Svc.Settings()
 	s.SidebarCollapsed = u.App.Sidebar.Collapsed
 	u.Svc.SetSettings(s)
-}
-
-// sidebarFooter is v1's "add a package" button, as an entry of the
-// sidebar. The app's menu is the header's application menu button (kiriGO's,
-// where KWin's layout puts it).
-func (u *UI) sidebarFooter(c *ui.Context, collapsed bool) {
-	p := u.App.Palette()
-	if u.footerEntry(c, p, "package-x-generic", "Aggiungi un pacchetto", collapsed).Clicked() {
-		u.open("local")
-	}
-}
-
-// footerEntry is an entry at the bottom of the sidebar: its icon and text,
-// the icon alone where the sidebar is collapsed.
-func (u *UI) footerEntry(c *ui.Context, p kirigo.Palette, icon, label string, collapsed bool) ui.Element {
-	e := ui.ButtonBase(c.Key(icon)).Height(34).Radius(6).Padding(0, 8).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
-	if e.Hovered() {
-		e.Background(p.Hover.Alpha(0.3))
-	}
-	e.Children(func() {
-		row := ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1)
-		if collapsed {
-			row.Justify(ui.Center)
-		}
-		row.Children(func() {
-			if svg := kirigo.Icon(icon, 16); svg != nil {
-				ui.Icon(c, svg).Size(16, 16).TextColor(p.Text)
-			}
-			if !collapsed {
-				ui.Text(c, label).TextColor(p.Text).Grow(1).Ellipsis("…")
-			}
-		})
-	})
-	return e
 }
 
 func (u *UI) footerButton(c *ui.Context, p kirigo.Palette, icon, label string) ui.Element {
@@ -314,9 +287,6 @@ func (u *UI) typeToSearch(c *ui.Context) {
 }
 
 func (u *UI) typed(s string) {
-	if u.section == "settings" && u.settings.editing {
-		return
-	}
 	u.query += s
 	u.open("search")
 	u.focusSearch = true
@@ -333,7 +303,7 @@ func (u *UI) menu() *mygo.Menu {
 			{Label: "Esporta l'elenco delle app…", Click: func(*mygo.MenuItem, *mygo.Window) { u.openSettingsTab("Avanzato"); u.exportList() }},
 			{Label: "Importa un elenco di app…", Click: func(*mygo.MenuItem, *mygo.Window) { u.openSettingsTab("Avanzato"); u.importList() }},
 			{Label: "Aggiorna gli elenchi", Accelerator: "F5", Click: func(*mygo.MenuItem, *mygo.Window) { u.Svc.Refresh() }},
-			{Label: "Impostazioni…", Accelerator: "CmdOrCtrl+,", Click: open("settings")},
+			{Label: "Impostazioni…", Accelerator: "CmdOrCtrl+,", Click: func(*mygo.MenuItem, *mygo.Window) { u.App.OpenSettings("") }},
 			mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},
@@ -348,16 +318,12 @@ func (u *UI) menu() *mygo.Menu {
 				Click: func(*mygo.MenuItem, *mygo.Window) { u.App.Sidebar.Toggle(); u.saveCollapsed(); u.invalidate() }},
 			{Role: mygo.RoleToggleFullScreen},
 		}},
-		{Label: "Aiuto", Submenu: []*mygo.MenuItem{{Label: "Informazioni", Click: open("about")}}},
+		{Label: "Aiuto", Submenu: []*mygo.MenuItem{{Label: "Informazioni su StratoTanker",
+			Click: func(*mygo.MenuItem, *mygo.Window) { u.App.OpenSettings(kirigo.AboutKey) }}}},
 	})
 }
 
-// openSettingsTab shows a tab of the settings.
+// openSettingsTab opens the settings' window at a section.
 func (u *UI) openSettingsTab(name string) {
-	u.open("settings")
-	for i, t := range settingsTabs {
-		if t == name {
-			u.settings.tab = i
-		}
-	}
+	u.App.OpenSettings(name)
 }
