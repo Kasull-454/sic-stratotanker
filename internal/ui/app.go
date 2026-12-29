@@ -57,12 +57,15 @@ type UI struct {
 	failedShown  map[string]bool
 }
 
+// AppID names the app: its group in chiyukiappsrc, [App][stratotanker].
+const AppID = "stratotanker"
+
 // New makes the window's state over a service, on the Home, and starts
 // reading the computer.
 func New(svc *service.Service, images *catalog.Images) *UI {
 	u := &UI{Svc: svc, Images: images, section: "home"}
 	u.App.Title = "StratoTanker"
-	u.App.AppID = "stratotanker"
+	u.App.AppID = AppID
 	svc.Changed = u.invalidate
 	images.Changed = u.invalidate
 	u.App.Sidebar = kirigo.Sidebar{Collapsible: true, NoToggle: true, Collapsed: svc.Settings().SidebarCollapsed,
