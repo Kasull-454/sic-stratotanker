@@ -53,8 +53,8 @@ branch [`v1`](https://github.com/Kasull-454/sic-stratotanker/tree/v1).
   in più Homebrew, Cargo, rpm-ostree e ScramJet.
 - **Output:** in una finestra a parte, che segue l'ultima riga e si copia; si apre da sola per le operazioni vere e
   quando una fallisce.
-- **Dettagli:** si aprono accanto alla lista, con le schermate e la descrizione di Flathub, i comandi che verranno
-  eseguiti e il loro output.
+- **Dettagli:** si aprono accanto alla lista: l'installazione (i comandi che verranno eseguiti e il loro output),
+  sotto le schermate di Flathub, che con un clic si sfogliano in grande (anche con le frecce), e la descrizione.
 - **Pacchetti locali:** installa un file (.flatpak, .flatpakref, .flatpakrepo, .AppImage, .rpm); vi si aggiungono
   ricette ScramJet e bundle personali. Sotto, ciò che è installato da file, diviso per tipo. Un Flatpak installato da
   file ha "Cerca nei repo": se un repo configurato ha l'app, la reinstalla da lì (così si aggiorna); se nessuno ce

@@ -2,6 +2,10 @@ package ui
 
 import (
 	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -31,8 +35,14 @@ func (r *recorder) Run(_ context.Context, s provider.Step, line func(string)) er
 
 func testUI(t *testing.T) (*UI, *recorder) {
 	t.Helper()
+	return testUIWith(t, service.Fake())
+}
+
+// testUIWith is testUI over a reader of the test's.
+func testUIWith(t *testing.T, read service.Reader) (*UI, *recorder) {
+	t.Helper()
 	t.Setenv("XDG_CURRENT_DESKTOP", "GNOME") // the window's buttons in Chiyuki's layout, whatever this desktop has
-	svc := service.New(service.Fake(), &settings.Store{Path: filepath.Join(t.TempDir(), "settings.json")})
+	svc := service.New(read, &settings.Store{Path: filepath.Join(t.TempDir(), "settings.json")})
 	real := &recorder{}
 	svc.Runner, svc.Dry = real, provider.DryRunner{Delay: time.Millisecond}
 	u := New(svc, &catalog.Images{Dir: t.TempDir()})
@@ -333,6 +343,24 @@ func TestSnapshots(t *testing.T) {
 		png.Encode(f, tt.Image())
 		f.Close()
 	}
+	// the screenshots under the installation, and their viewer
+	for _, name := range []string{"details-screenshots", "gallery"} {
+		u, _ := testUIWith(t, withScreenshots(t, 3))
+		tt := openDetails(t, u)
+		if name == "gallery" {
+			tt.Click("Schermata 2 di 3")
+		}
+		for range 40 { // the images load
+			tt.Frame()
+			time.Sleep(5 * time.Millisecond)
+		}
+		f, err := os.Create(filepath.Join(out, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, tt.Image())
+		f.Close()
+	}
 	// the settings' sections, as their window shows them
 	for _, title := range []string{secGeneral, secKinds, secScramJet, secAdvanced} {
 		u, _ := testUI(t)
@@ -462,5 +490,92 @@ func TestStagedImageWaitsForReboot(t *testing.T) {
 	frames(tt, 2)
 	if !tt.HasText("Pronta per il prossimo riavvio: 45.20261217.2 → 45.20261222.1") || tt.HasText("Tutto aggiornato") {
 		t.Errorf("staged image: %v", tt.Texts())
+	}
+}
+
+// withScreenshots is the fake reader with Flathub details that have n
+// screenshots: PNG files of their own colors, so no network.
+func withScreenshots(t *testing.T, n int) service.Reader {
+	t.Helper()
+	dir := t.TempDir()
+	var shots []string
+	for i := range n {
+		img := image.NewRGBA(image.Rect(0, 0, 640, 360))
+		draw.Draw(img, img.Bounds(), &image.Uniform{color.RGBA{uint8(60 * i), 120, 200 - uint8(50*i), 255}}, image.Point{}, draw.Src)
+		path := filepath.Join(dir, fmt.Sprintf("shot-%d.png", i))
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(f, img)
+		f.Close()
+		shots = append(shots, path)
+	}
+	read := service.Fake()
+	read.Details = func(context.Context, string) (catalog.Details, error) {
+		return catalog.Details{Description: "Una descrizione di prova.", Screenshots: shots}, nil
+	}
+	return read
+}
+
+// openDetails opens Krita's details, and waits for Flathub's (the fake's).
+func openDetails(t *testing.T, u *UI) *ui.Tester {
+	t.Helper()
+	for _, p := range u.Svc.List("home:trending").Packages {
+		if p.ID == "org.kde.krita" {
+			u.App.Pages.Push(u.detailsPage(p))
+		}
+	}
+	tt := ui.NewTester(u.View, 1300, 820)
+	for range 100 {
+		tt.Frame()
+		if _, loading := u.Svc.Details("org.kde.krita"); !loading {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	frames(tt, 5)
+	tt.Advance(time.Second) // past the details sliding in
+	tt.Frame()
+	return tt
+}
+
+func TestScreenshotsUnderTheInstallation(t *testing.T) {
+	u, _ := testUIWith(t, withScreenshots(t, 3))
+	tt := openDetails(t, u)
+	texts := tt.Texts()
+	inst, shots, desc := indexOf(texts, "Installazione"), indexOf(texts, "Schermate"), indexOf(texts, "Descrizione")
+	if inst < 0 || shots < inst || desc < shots {
+		t.Fatalf("Installazione %d, Schermate %d, Descrizione %d: %v", inst, shots, desc, texts)
+	}
+	if err := tt.Click("Schermata 2 di 3"); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt, 2)
+	if !u.gallery.on || u.gallery.at != 1 {
+		t.Fatalf("viewer: %+v", u.gallery)
+	}
+	tt.Click("Schermata successiva")
+	frames(tt, 2)
+	if u.gallery.at != 2 {
+		t.Errorf("next: at %d", u.gallery.at)
+	}
+	tt.Click("Schermata successiva") // from the last, the first
+	frames(tt, 2)
+	if u.gallery.at != 0 {
+		t.Errorf("next from the last: at %d", u.gallery.at)
+	}
+	tt.Click("Chiudi")
+	frames(tt, 2)
+	if u.gallery.on {
+		t.Error("Chiudi did not close the viewer")
+	}
+}
+
+func TestNoScreenshotsNoHeading(t *testing.T) {
+	u, _ := testUI(t)
+	tt := openDetails(t, u)
+	if tt.HasText("Schermate") || !tt.HasText("Una descrizione di prova.") {
+		t.Errorf("details: %v", tt.Texts())
 	}
 }

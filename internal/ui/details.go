@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -43,17 +44,6 @@ func (u *UI) detailsPage(pkg model.Package) *kirigo.Page {
 			loading := false
 			if cur.Kind == model.Flatpak && !cur.Local {
 				details, loading = u.Svc.Details(cur.ID)
-			}
-			if len(details.Screenshots) > 0 {
-				ui.ScrollHorizontal(c).Gap(8).Height(220).Children(func() {
-					for i, src := range details.Screenshots {
-						if img := u.Images.Get(src); img != nil {
-							ui.Image(c.Key(i), img).Height(210).Fit(ui.Contain).Radius(6)
-						} else {
-							ui.Column(c.Key(i)).Size(373, 210).Radius(6).Background(p.View).Center().Children(func() { ui.Spinner(c) })
-						}
-					}
-				})
 			}
 
 			kirigo.Card(c, pc, func() {
@@ -102,6 +92,10 @@ func (u *UI) detailsPage(pkg model.Package) *kirigo.Page {
 				}
 			})
 
+			// under the installation: the screenshots, which open in a viewer, then the description
+			if len(details.Screenshots) > 0 {
+				u.screenshots(c, pc, details.Screenshots)
+			}
 			desc := firstOf(details.Description, cur.Description)
 			if desc != "" || loading {
 				kirigo.Heading(c, pc, "Descrizione", 3)
@@ -286,4 +280,96 @@ func (u *UI) saveDetailsWidth(w float32) {
 	s := u.Svc.Settings()
 	s.DetailsWidth = w
 	u.Svc.SetSettings(s)
+}
+
+// screenshots is the package's screenshots in a row that scrolls: a click
+// opens the viewer at that one.
+func (u *UI) screenshots(c *ui.Context, pc *kirigo.PageContext, shots []string) {
+	p := pc.Palette
+	kirigo.Heading(c, pc, "Schermate", 3)
+	ui.ScrollHorizontal(c).Gap(8).Height(186).Children(func() {
+		for i, src := range shots {
+			b := ui.ButtonBase(c.Key(i)).Size(320, 180).Radius(6).Background(p.View).Center().Cursor(ui.CursorPointer).
+				Label(fmt.Sprintf("Schermata %d di %d", i+1, len(shots))).Shrink(0)
+			b.Children(func() {
+				if img := u.Images.Get(src); img != nil {
+					ui.Image(c, img).Size(320, 180).Fit(ui.Contain).Radius(6)
+				} else {
+					ui.Spinner(c)
+				}
+			})
+			if b.Hovered() {
+				b.Border(1, p.Accent.Alpha(0.6))
+			}
+			if b.Clicked() {
+				u.gallery = galleryState{shots: shots, at: i, on: true}
+			}
+		}
+	})
+}
+
+// galleryState is the screenshots' viewer: which ones, which one shown.
+type galleryState struct {
+	shots []string
+	at    int
+	on    bool
+}
+
+// galleryDialog is the viewer: a screenshot as large as the window lets
+// it, with the previous and the next (also with the arrow keys).
+func (u *UI) galleryDialog(c *ui.Context) {
+	g := &u.gallery
+	if !g.on || len(g.shots) == 0 {
+		g.on = false
+		return
+	}
+	p := u.App.Palette()
+	ww, wh := c.Size()
+	w, h := max(320, min(ww-160, 1200)), max(200, min(wh-180, 760))
+	n := len(g.shots)
+	move := func(d int) { g.at = (g.at + d + n) % n; u.invalidate() }
+	panel := ui.Modal(c, &g.on, func() {
+		ui.Column(c).Gap(10).Width(w).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Textf(c, "Schermata %d di %d", g.at+1, n).FontSize(15).Bold().Grow(1)
+				if ui.Button(c, "Chiudi").Clicked() {
+					g.on = false
+				}
+			})
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				arrow := func(icon, label string, d int) {
+					b := ui.ButtonBase(c.Key(icon)).Size(40, 40).Radius(20).Center().Shrink(0).Cursor(ui.CursorPointer).
+						Label(label).Tooltip(label).Background(p.Button).Border(1, p.Separator)
+					if b.Hovered() {
+						b.Border(1, p.Accent.Alpha(0.6))
+					}
+					b.Children(func() {
+						if svg := kirigo.Icon(icon, 22); svg != nil {
+							ui.Icon(c, svg).Size(22, 22).TextColor(p.Text)
+						}
+					})
+					if b.Clicked() && n > 1 {
+						move(d)
+					}
+				}
+				arrow("go-previous", "Schermata precedente", -1)
+				ui.Column(c).Grow(1).Height(h).Radius(6).Background(p.View).Center().Children(func() {
+					if img := u.Images.Get(g.shots[g.at]); img != nil {
+						ui.Image(c, img).Size(w-100, h).Fit(ui.Contain).Radius(6)
+					} else {
+						ui.Spinner(c)
+					}
+				})
+				arrow("go-next", "Schermata successiva", 1)
+			})
+		})
+	})
+	if g.on && n > 1 {
+		if panel.OverlayShortcut(0, ui.KeyLeft) {
+			move(-1)
+		}
+		if panel.OverlayShortcut(0, ui.KeyRight) {
+			move(1)
+		}
+	}
 }

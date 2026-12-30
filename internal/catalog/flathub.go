@@ -9,8 +9,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -197,7 +199,7 @@ func (f *Flathub) Details(ctx context.Context, id string) (Details, error) {
 		Description string            `json:"description"`
 		URLs        map[string]string `json:"urls"`
 		Screenshots []struct {
-			Sizes map[string]string `json:"sizes"`
+			Sizes json.RawMessage `json:"sizes"`
 		} `json:"screenshots"`
 	}
 	if err := f.get(ctx, "/appstream/"+url.PathEscape(id)+"?locale=it", nil, &res); err != nil {
@@ -212,8 +214,35 @@ func (f *Flathub) Details(ctx context.Context, id string) (Details, error) {
 	return d, nil
 }
 
-// pickSize is the screenshot's size closest to 1 kpx wide.
-func pickSize(sizes map[string]string) string {
+// pickSize is the screenshot's size closest to 1 kpx wide. Flathub gives
+// the sizes as a list ({width, height, scale, src}); older answers as a
+// map, "1248x702" → URL.
+func pickSize(raw json.RawMessage) string {
+	var list []struct {
+		Width string `json:"width"`
+		Scale string `json:"scale"`
+		Src   string `json:"src"`
+	}
+	if json.Unmarshal(raw, &list) == nil {
+		best, bestD := "", math.MaxFloat64
+		for _, s := range list {
+			w, err := strconv.ParseFloat(s.Width, 64)
+			if err != nil || s.Src == "" || (s.Scale != "" && s.Scale != "1x") {
+				continue
+			}
+			if d := math.Abs(w - 1248); d < bestD {
+				best, bestD = s.Src, d
+			}
+		}
+		if best == "" && len(list) > 0 {
+			best = list[0].Src
+		}
+		return best
+	}
+	var sizes map[string]string
+	if json.Unmarshal(raw, &sizes) != nil {
+		return ""
+	}
 	for _, want := range []string{"1248x702", "1504x846", "1000x562", "752x423", "624x351", "orig"} {
 		if u, ok := sizes[want]; ok {
 			return u

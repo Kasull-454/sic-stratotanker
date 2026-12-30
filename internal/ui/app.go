@@ -45,6 +45,7 @@ type UI struct {
 	installed filterState
 	results   filterState
 	updates   updatesState
+	gallery   galleryState // the screenshots' viewer
 	local     localState
 	settings  settingsState
 	confirm   *provider.Plan // the operation waiting for a yes
@@ -111,6 +112,7 @@ func (u *UI) View(c *ui.Context) {
 	u.confirmDialog(c)
 	u.repoDialog(c)
 	u.outputDialog(c)
+	u.galleryDialog(c)
 }
 
 type section struct {
@@ -287,6 +289,9 @@ func (u *UI) typeToSearch(c *ui.Context) {
 }
 
 func (u *UI) typed(s string) {
+	if u.gallery.on || u.confirmOn || u.outputOn {
+		return // a pop-up is open: its keys, not the search's
+	}
 	u.query += s
 	u.open("search")
 	u.focusSearch = true
