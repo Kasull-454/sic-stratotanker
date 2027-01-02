@@ -37,7 +37,8 @@ type settingsState struct {
 }
 
 // The settings' sections, as kiriGO's settings window shows them:
-// Generale and Aspetto first, then StratoTanker's own (v1's tabs).
+// Generale, then kiriGO's own Aspetto (secLook), then StratoTanker's (v1's
+// tabs).
 const (
 	secGeneral  = "Generale"
 	secLook     = "Aspetto"
@@ -58,9 +59,11 @@ var kindsOfSettings = []model.Kind{model.AppImage, model.Brew, model.Cargo, mode
 // sections in its sidebar and Informazioni at its bottom.
 func (u *UI) settingsWindow() *kirigo.Settings {
 	return &kirigo.Settings{
+		// kiriGO's Aspetto (style, colors, transparency, window buttons,
+		// as chiyukiappsrc has them), with StratoTanker's sidebar after
+		Appearance: u.lookRows,
 		Sections: []kirigo.SettingsSection{
 			{Title: secGeneral, Icon: "preferences-system", Content: u.prefs(u.generalSection)},
-			{Title: secLook, Icon: "preferences-desktop-theme", Content: u.prefs(u.lookSection)},
 			{Title: secKinds, Icon: "view-list-icons", Content: u.prefs(u.kindsSection)},
 			{Title: secFlatpak, Icon: model.Flatpak.Icon(), Content: u.prefs(u.flatpakSection)},
 			{Title: secAppImage, Icon: model.AppImage.Icon(), Content: u.prefs(u.appImageSection)},
@@ -128,13 +131,15 @@ func (u *UI) generalSection(c *ui.Context, pc *kirigo.PageContext, d *settings.S
 	})
 }
 
-func (u *UI) lookSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {
-	kirigo.FormLayout(c, pc, func(f *kirigo.Form) {
-		f.Section("Barra laterale")
-		f.Row("Ridotta alle icone", func() { ui.Switch(c, &d.SidebarCollapsed).Label("Barra laterale ridotta alle icone") })
-	})
-	kirigo.InlineMessage(c, pc, kirigo.Information,
-		"Colori, icone, stile e trasparenza vengono da Plasma e dalle preferenze Chiyuki (Chiyuki MakeUp, chiyukiappsrc).")
+// lookRows are StratoTanker's rows in kiriGO's Aspetto, after its own.
+func (u *UI) lookRows(c *ui.Context, pc *kirigo.PageContext, f *kirigo.Form) {
+	before := u.Svc.Settings()
+	d := before.Clone()
+	f.Section("Barra laterale")
+	f.Row("Ridotta alle icone", func() { ui.Switch(c, &d.SidebarCollapsed).Label("Barra laterale ridotta alle icone") })
+	if !reflect.DeepEqual(before, d) {
+		u.saveSettings(d)
+	}
 }
 
 func (u *UI) kindsSection(c *ui.Context, pc *kirigo.PageContext, d *settings.Settings) {

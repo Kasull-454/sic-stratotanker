@@ -3,7 +3,7 @@ module github.com/Kasull-454/stratotanker-v2
 go 1.27.3
 
 require (
-	github.com/Kasull-454/libchiyuki v0.5.7
+	github.com/Kasull-454/libchiyuki v0.5.11
 	github.com/egoist/mygo v0.7.3
 )
 

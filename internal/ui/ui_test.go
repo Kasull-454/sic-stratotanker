@@ -247,7 +247,9 @@ func settingsView(u *UI, title string) func(*ui.Context) {
 	return k.View
 }
 
-var settingsSections = []string{secGeneral, secLook, secKinds, secFlatpak, secAppImage, secScramJet, secTray, secAdvanced}
+// settingsSections are StratoTanker's own: kiriGO puts its Aspetto
+// (secLook) after the first.
+var settingsSections = []string{secGeneral, secKinds, secFlatpak, secAppImage, secScramJet, secTray, secAdvanced}
 
 func TestSettingsAreKiriGOs(t *testing.T) {
 	u, _ := testUI(t)
@@ -268,7 +270,20 @@ func TestSettingsAreKiriGOs(t *testing.T) {
 		titles = append(titles, s.Title)
 	}
 	if strings.Join(titles, ",") != strings.Join(settingsSections, ",") {
-		t.Errorf("sections %v, want %v (Generale and Aspetto first)", titles, settingsSections)
+		t.Errorf("sections %v, want %v", titles, settingsSections)
+	}
+	// one Aspetto, kiriGO's, with StratoTanker's sidebar row after its own
+	if u.App.Settings.NoAppearance || u.App.Settings.Appearance == nil {
+		t.Error("not kiriGO's Aspetto, or no rows of StratoTanker's in it")
+	}
+	k := &kirigo.App{AppID: "stratotanker"}
+	k.Pages.Push(&kirigo.Page{Key: secLook, Title: secLook, Content: func(c *ui.Context, pc *kirigo.PageContext) {
+		kirigo.FormLayout(c, pc, func(f *kirigo.Form) { u.App.Settings.Appearance(c, pc, f) })
+	}})
+	lt := ui.NewTester(k.View, 900, 660)
+	frames(lt, 2)
+	if !lt.HasText("Ridotta alle icone") {
+		t.Errorf("no sidebar row in Aspetto: %v", lt.Texts())
 	}
 	for _, title := range settingsSections { // every section builds (a panic would end the window)
 		st := ui.NewTester(settingsView(u, title), 900, 660)
